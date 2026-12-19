@@ -1,0 +1,7 @@
+.env
+.DS_Store
+
+server/vendor/
+
+client/node_modules/
+client/dist/

@@ -1,0 +1,15 @@
+{
+    "name": "viagem/land-parcels-viewer",
+    "description": "Mapa parcel okresu Jičín",
+    "type": "project",
+    "require": {
+        "php": ">=8.3",
+        "ext-pdo": "*",
+        "ext-pdo_pgsql": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
+    }
+}
