@@ -20,5 +20,5 @@ Zastavení: `docker compose down`, s přepínačem `-v` se smažou i data datab�
 
 ## Struktura
 
-- `server/` – PHP (`public/` vstupní bod, `src/` kód, `bin/` CLI skripty, `database/` SQL schéma)
+- `server/` – PHP (`public/` vstupní bod, `src/` kód, `bin/` CLI skripty, `db/` SQL schéma)
 - `client/` – React + Vite
