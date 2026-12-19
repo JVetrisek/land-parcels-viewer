@@ -10,6 +10,8 @@ use ZipArchive;
 final class Downloader
 {
     private const URL = 'https://services.cuzk.cz/gml/inspire/cpx/epsg-4258/%d.zip';
+    private const ATTEMPTS = 3;
+    private const TIMEOUT_SECONDS = 60;
 
     public function fetch(int $code): string
     {
@@ -19,14 +21,7 @@ final class Downloader
         }
 
         $zipPath = $dir . '/data.zip';
-        $in = @fopen(sprintf(self::URL, $code), 'rb');
-        if ($in === false) {
-            throw new RuntimeException("Stažení území {$code} selhalo.");
-        }
-        $out = fopen($zipPath, 'wb');
-        stream_copy_to_stream($in, $out);
-        fclose($in);
-        fclose($out);
+        $this->download($code, $zipPath);
 
         $zip = new ZipArchive();
         if ($zip->open($zipPath) !== true) {
@@ -66,6 +61,44 @@ final class Downloader
         if (is_dir($dir)) {
             rmdir($dir);
         }
+    }
+
+    private function download(int $code, string $zipPath): void
+    {
+        $context = stream_context_create(['http' => ['timeout' => self::TIMEOUT_SECONDS]]);
+
+        for ($attempt = 1; $attempt <= self::ATTEMPTS; $attempt++) {
+            $in = @fopen(sprintf(self::URL, $code), 'rb', false, $context);
+
+            if ($in !== false) {
+                $expected = $this->contentLength($http_response_header ?? []);
+                $out = fopen($zipPath, 'wb');
+                $copied = stream_copy_to_stream($in, $out);
+                fclose($in);
+                fclose($out);
+
+                if ($copied !== false && $copied > 0 && ($expected === null || $copied === $expected)) {
+                    return;
+                }
+            }
+
+            if ($attempt < self::ATTEMPTS) {
+                sleep($attempt * 2);
+            }
+        }
+
+        throw new RuntimeException("Stažení území {$code} selhalo.");
+    }
+
+    private function contentLength(array $headers): ?int
+    {
+        foreach ($headers as $header) {
+            if (stripos($header, 'Content-Length:') === 0) {
+                return (int) trim(substr($header, 15));
+            }
+        }
+
+        return null;
     }
 
     private function dir(int $code): string
