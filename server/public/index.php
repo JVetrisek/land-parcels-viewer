@@ -2,31 +2,42 @@
 
 declare(strict_types=1);
 
-require __DIR__ . '/../vendor/autoload.php';
+use App\Controller\CadastralAreaController;
+use App\Controller\ParcelController;
+use App\Dao\CadastralAreaDao;
+use App\Dao\ParcelDao;
+use App\Database;
+use App\Json;
 
-header('Content-Type: application/json; charset=utf-8');
+require __DIR__ . '/../vendor/autoload.php';
 
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
-if ($path === '/api/health') {
-    try {
-        $dsn = sprintf(
-            'pgsql:host=%s;port=%s;dbname=%s',
-            getenv('DB_HOST'),
-            getenv('DB_PORT'),
-            getenv('DB_NAME'),
-        );
-        $pdo = new PDO($dsn, getenv('DB_USER'), getenv('DB_PASSWORD'), [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        ]);
-        $db = $pdo->query('SELECT 1')->fetchColumn() === 1 ? 'ok' : 'error';
-    } catch (PDOException $e) {
-        $db = 'error';
-    }
-
-    echo json_encode(['status' => 'ok', 'db' => $db]);
+if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+    header('Allow: GET');
+    Json::error('Metoda není povolena.', 405);
     return;
 }
 
-http_response_code(404);
-echo json_encode(['error' => 'Nenalezeno']);
+try {
+    $pdo = Database::connect();
+    $parcels = new ParcelController(new ParcelDao($pdo));
+    $areas = new CadastralAreaController(new CadastralAreaDao($pdo));
+
+    if ($path === '/api/health') {
+        Json::send(['status' => 'ok', 'db' => $pdo->query('SELECT 1')->fetchColumn() === 1 ? 'ok' : 'error']);
+    } elseif (preg_match('#^/api/tiles/(\d+)/(\d+)/(\d+)\.pbf$#', $path, $m) === 1) {
+        $parcels->tile((int) $m[1], (int) $m[2], (int) $m[3]);
+    } elseif ($path === '/api/parcels') {
+        $parcels->search((string) ($_GET['q'] ?? ''));
+    } elseif (preg_match('#^/api/parcels/(\d+)$#', $path, $m) === 1) {
+        $parcels->show((int) $m[1]);
+    } elseif ($path === '/api/cadastral-areas') {
+        isset($_GET['q']) ? $areas->search((string) $_GET['q']) : $areas->index();
+    } else {
+        Json::error('Nenalezeno.', 404);
+    }
+} catch (Throwable $e) {
+    error_log((string) $e);
+    Json::error('Chyba serveru.', 500);
+}

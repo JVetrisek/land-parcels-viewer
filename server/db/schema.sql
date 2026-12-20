@@ -1,4 +1,5 @@
 CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE EXTENSION IF NOT EXISTS unaccent;
 
 CREATE TABLE cadastral_areas (
     code        integer PRIMARY KEY,
@@ -20,3 +21,4 @@ CREATE TABLE parcels (
 
 CREATE INDEX parcels_geom_idx ON parcels USING gist (geom);
 CREATE INDEX parcels_cadastral_area_idx ON parcels (cadastral_area_code);
+CREATE INDEX parcels_label_idx ON parcels (label);

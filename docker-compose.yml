@@ -20,7 +20,7 @@ services:
   server:
     build: ./docker/php
     working_dir: /app
-    command: sh -c "composer install --no-interaction && php -S 0.0.0.0:8080 -t public"
+    command: sh -c "composer install --no-interaction && php -S 0.0.0.0:8080 -t public public/index.php"
     environment:
       DB_HOST: db
       DB_PORT: 5432
