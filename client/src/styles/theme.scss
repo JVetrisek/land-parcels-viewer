@@ -1,0 +1,19 @@
+$accent: #2563eb;
+$surface-blur: 12px;
+$surface-opacity: 0.86;
+
+@use 'bootstrap/scss/bootstrap' with (
+  $primary: $accent,
+  $font-family-sans-serif: ('Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif),
+  $font-size-base: 0.9375rem,
+  $border-radius: 0.5rem,
+  $border-radius-lg: 0.875rem,
+  $border-radius-xl: 1.25rem,
+  $enable-rfs: false
+);
+@use 'surfaces';
+
+:root {
+  --surface-blur: #{$surface-blur};
+  --surface-opacity: #{$surface-opacity};
+}
