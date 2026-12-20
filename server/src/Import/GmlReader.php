@@ -10,6 +10,7 @@ use DOMXPath;
 use Generator;
 use RuntimeException;
 use XMLReader;
+use ZipArchive;
 
 final class GmlReader
 {
@@ -18,15 +19,15 @@ final class GmlReader
     private const NS_GML = 'http://www.opengis.net/gml/3.2';
     private const NS_XLINK = 'http://www.w3.org/1999/xlink';
 
-    public function __construct(private string $path)
+    public function __construct(private string $zipPath)
     {
     }
 
     public function read(): Generator
     {
         $reader = new XMLReader();
-        if (!$reader->open($this->path)) {
-            throw new RuntimeException("Soubor {$this->path} nelze otevřít.");
+        if (!$reader->open($this->xmlUri())) {
+            throw new RuntimeException("Soubor {$this->zipPath} nelze přečíst.");
         }
 
         try {
@@ -50,6 +51,30 @@ final class GmlReader
         }
     }
 
+    private function xmlUri(): string
+    {
+        $zip = new ZipArchive();
+        if ($zip->open($this->zipPath) !== true) {
+            throw new RuntimeException("Soubor ZIP {$this->zipPath} nelze otevřít.");
+        }
+
+        $entry = null;
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = $zip->getNameIndex($i);
+            if (str_ends_with(strtolower($name), '.xml')) {
+                $entry = $name;
+                break;
+            }
+        }
+        $zip->close();
+
+        if ($entry === null) {
+            throw new RuntimeException("ZIP {$this->zipPath} neobsahuje XML.");
+        }
+
+        return 'zip://' . realpath($this->zipPath) . '#' . $entry;
+    }
+
     private function expand(XMLReader $reader): array
     {
         $doc = new DOMDocument();
@@ -66,7 +91,7 @@ final class GmlReader
         return [
             'code' => $this->idNumber($node),
             'name' => $xpath->evaluate('string(cp:label)', $node),
-            'wkt' => $this->geometryWkt($xpath, $node),
+            'gml' => $this->geometryGml($xpath, $node),
         ];
     }
 
@@ -82,7 +107,7 @@ final class GmlReader
             'area_m2' => (int) $xpath->evaluate('string(cp:areaValue)', $node),
             'land_type' => $this->codeFromHref($xpath->evaluate('string(cp-ext:landType/@xlink:href)', $node)),
             'land_use' => $this->codeFromHref($xpath->evaluate('string(cp-ext:landUse/@xlink:href)', $node)),
-            'wkt' => $this->geometryWkt($xpath, $node),
+            'gml' => $this->geometryGml($xpath, $node),
         ];
     }
 
@@ -110,39 +135,17 @@ final class GmlReader
         return substr($href, strrpos($href, '/') + 1);
     }
 
-    private function geometryWkt(DOMXPath $xpath, DOMNode $node): string
+    private function geometryGml(DOMXPath $xpath, DOMNode $node): string
     {
-        $polygons = [];
-        foreach ($xpath->query('cp:geometry//gml:Polygon', $node) as $polygon) {
-            $rings = [];
-            foreach ($xpath->query('gml:exterior/gml:LinearRing/gml:posList', $polygon) as $posList) {
-                $rings[] = $this->ringWkt($posList->textContent);
-            }
-            foreach ($xpath->query('gml:interior/gml:LinearRing/gml:posList', $polygon) as $posList) {
-                $rings[] = $this->ringWkt($posList->textContent);
-            }
-            $polygons[] = '(' . implode(',', $rings) . ')';
-        }
-
-        if ($polygons === []) {
+        $geometry = $xpath->query('cp:geometry/*', $node)->item(0);
+        if ($geometry === null) {
             throw new RuntimeException('Prvek v souboru nemá žádnou geometrii.');
         }
 
-        return 'MULTIPOLYGON(' . implode(',', $polygons) . ')';
-    }
+        $doc = new DOMDocument();
+        $copy = $doc->importNode($geometry, true);
+        $doc->appendChild($copy);
 
-    private function ringWkt(string $posList): string
-    {
-        $values = preg_split('/\s+/', trim($posList));
-        if (count($values) % 2 !== 0) {
-            throw new RuntimeException('Neplatný počet souřadnic v geometrii.');
-        }
-
-        $points = [];
-        for ($i = 0, $n = count($values); $i < $n; $i += 2) {
-            $points[] = $values[$i + 1] . ' ' . $values[$i];
-        }
-
-        return '(' . implode(',', $points) . ')';
+        return preg_replace('/\ssrsName="[^"]*"/', '', $doc->saveXML($copy));
     }
 }

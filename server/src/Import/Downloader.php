@@ -9,62 +9,34 @@ use ZipArchive;
 
 final class Downloader
 {
-    private const URL = 'https://services.cuzk.cz/gml/inspire/cpx/epsg-4258/%d.zip';
+    private const URL = 'https://services.cuzk.cz/gml/inspire/cpx/epsg-5514/%d.zip';
     private const ATTEMPTS = 3;
     private const TIMEOUT_SECONDS = 60;
 
-    public function fetch(int $code): string
+    public function __construct(private string $cacheDir)
     {
-        $dir = $this->dir($code);
-        if (!is_dir($dir) && !mkdir($dir)) {
-            throw new RuntimeException("Nelze vytvořit složku {$dir}.");
-        }
-
-        $zipPath = $dir . '/data.zip';
-        $this->download($code, $zipPath);
-
-        $zip = new ZipArchive();
-        if ($zip->open($zipPath) !== true) {
-            throw new RuntimeException("Soubor ZIP pro území {$code} nelze otevřít.");
-        }
-
-        $entry = null;
-        for ($i = 0; $i < $zip->numFiles; $i++) {
-            $name = $zip->getNameIndex($i);
-            if (str_ends_with(strtolower($name), '.xml')) {
-                $entry = $name;
-                break;
-            }
-        }
-        if ($entry === null) {
-            throw new RuntimeException("ZIP pro území {$code} neobsahuje XML.");
-        }
-
-        $xmlPath = $dir . '/data.xml';
-        $in = $zip->getStream($entry);
-        $out = fopen($xmlPath, 'wb');
-        stream_copy_to_stream($in, $out);
-        fclose($in);
-        fclose($out);
-        $zip->close();
-        unlink($zipPath);
-
-        return $xmlPath;
     }
 
-    public function remove(int $code): void
+    public function get(int $code, bool $redownload = false): string
     {
-        $dir = $this->dir($code);
-        foreach (glob($dir . '/*') ?: [] as $file) {
-            unlink($file);
+        if (!is_dir($this->cacheDir) && !mkdir($this->cacheDir, 0777, true) && !is_dir($this->cacheDir)) {
+            throw new RuntimeException("Nelze vytvořit složku {$this->cacheDir}.");
         }
-        if (is_dir($dir)) {
-            rmdir($dir);
+
+        $path = "{$this->cacheDir}/{$code}.zip";
+
+        if (!$redownload && $this->isValidZip($path)) {
+            return $path;
         }
+
+        $this->download($code, $path);
+
+        return $path;
     }
 
-    private function download(int $code, string $zipPath): void
+    private function download(int $code, string $path): void
     {
+        $partPath = $path . '.part';
         $context = stream_context_create(['http' => ['timeout' => self::TIMEOUT_SECONDS]]);
 
         for ($attempt = 1; $attempt <= self::ATTEMPTS; $attempt++) {
@@ -72,12 +44,13 @@ final class Downloader
 
             if ($in !== false) {
                 $expected = $this->contentLength($http_response_header ?? []);
-                $out = fopen($zipPath, 'wb');
+                $out = fopen($partPath, 'wb');
                 $copied = stream_copy_to_stream($in, $out);
                 fclose($in);
                 fclose($out);
 
                 if ($copied !== false && $copied > 0 && ($expected === null || $copied === $expected)) {
+                    rename($partPath, $path);
                     return;
                 }
             }
@@ -87,7 +60,24 @@ final class Downloader
             }
         }
 
+        @unlink($partPath);
+
         throw new RuntimeException("Stažení území {$code} selhalo.");
+    }
+
+    private function isValidZip(string $path): bool
+    {
+        if (!is_file($path)) {
+            return false;
+        }
+
+        $zip = new ZipArchive();
+        $valid = $zip->open($path) === true;
+        if ($valid) {
+            $zip->close();
+        }
+
+        return $valid;
     }
 
     private function contentLength(array $headers): ?int
@@ -99,10 +89,5 @@ final class Downloader
         }
 
         return null;
-    }
-
-    private function dir(int $code): string
-    {
-        return sys_get_temp_dir() . '/cpx-' . $code;
     }
 }

@@ -4,47 +4,65 @@ declare(strict_types=1);
 
 use App\Database;
 use App\Import\AreaImporter;
+use App\Import\AreaLookup;
 use App\Import\Downloader;
 
 require __DIR__ . '/../vendor/autoload.php';
 
-$areas = [];
-$handle = fopen(__DIR__ . '/../config/cadastral_areas.csv', 'rb');
-fgetcsv($handle, null, ';', '"', '');
-while (($row = fgetcsv($handle, null, ';', '"', '')) !== false) {
-    $areas[(int) $row[0]] = $row[1];
-}
-fclose($handle);
+$usage = <<<'TEXT'
+Použití:
+  php bin/import.php district <kód>        všechna katastrální území okresu (např. 3604 = Jičín)
+  php bin/import.php municipality <kód>    všechna katastrální území obce
+  php bin/import.php area <kód>            jedno katastrální území
+Přepínač --redownload stáhne ZIP znovu i když už je ve složce data/.
 
-if (isset($argv[1])) {
-    $code = (int) $argv[1];
-    if (!isset($areas[$code])) {
-        fwrite(STDERR, "Území {$argv[1]} není v config/cadastral_areas.csv.\n");
-        exit(1);
-    }
-    $areas = [$code => $areas[$code]];
+TEXT;
+
+$redownload = in_array('--redownload', $argv, true);
+$arguments = array_values(array_diff(array_slice($argv, 1), ['--redownload']));
+$mode = $arguments[0] ?? '';
+$code = (int) ($arguments[1] ?? 0);
+
+if (!in_array($mode, ['district', 'municipality', 'area'], true) || $code <= 0) {
+    fwrite(STDERR, $usage);
+    exit(1);
 }
 
-$downloader = new Downloader();
+try {
+    $lookup = new AreaLookup();
+    $areas = match ($mode) {
+        'district' => $lookup->byDistrict($code),
+        'municipality' => $lookup->byMunicipality($code),
+        'area' => $lookup->byArea($code),
+    };
+} catch (\RuntimeException $e) {
+    fwrite(STDERR, $e->getMessage() . "\n");
+    exit(1);
+}
+
+if ($areas === []) {
+    fwrite(STDERR, "Pro kód {$code} nebylo v RÚIAN nalezeno žádné katastrální území.\n");
+    exit(1);
+}
+
+$downloader = new Downloader(__DIR__ . '/../data');
 $importer = new AreaImporter(Database::connect());
 
 $total = count($areas);
 $position = 0;
 $failed = [];
 
-foreach ($areas as $code => $name) {
+foreach ($areas as $areaCode => $name) {
     $position++;
-    echo sprintf('[%d/%d] %d %s: ', $position, $total, $code, $name);
+    echo sprintf('[%d/%d] %d %s: ', $position, $total, $areaCode, $name);
     $started = microtime(true);
 
     try {
-        $count = $importer->import($code, $downloader->fetch($code));
+        $count = $importer->import($areaCode, $downloader->get($areaCode, $redownload));
         echo sprintf("%d parcel, %.1f s\n", $count, microtime(true) - $started);
     } catch (Throwable $e) {
         echo 'CHYBA: ' . $e->getMessage() . "\n";
-        $failed[] = $code;
-    } finally {
-        $downloader->remove($code);
+        $failed[] = $areaCode;
     }
 }
 

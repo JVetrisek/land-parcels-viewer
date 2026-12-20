@@ -10,13 +10,13 @@ use Throwable;
 
 final class AreaImporter
 {
-    private const GEOMETRY_SQL = 'ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_Transform(ST_GeomFromText(:wkt, 4258), 3857)), 3))';
+    private const GEOMETRY_SQL = 'ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_Transform(ST_GeomFromGML(:gml, 5514), 3857)), 3))';
 
     public function __construct(private PDO $pdo)
     {
     }
 
-    public function import(int $code, string $xmlPath): int
+    public function import(int $code, string $zipPath): int
     {
         $this->pdo->beginTransaction();
 
@@ -39,7 +39,7 @@ final class AreaImporter
             $areaSaved = false;
             $count = 0;
 
-            foreach ((new GmlReader($xmlPath))->read() as $type => $record) {
+            foreach ((new GmlReader($zipPath))->read() as $type => $record) {
                 if ($type === 'zoning') {
                     if ($record['code'] !== $code) {
                         throw new RuntimeException("Soubor obsahuje území {$record['code']}, ne {$code}.");
@@ -47,7 +47,7 @@ final class AreaImporter
                     $saveArea->execute([
                         'code' => $code,
                         'name' => $record['name'],
-                        'wkt' => $record['wkt'],
+                        'gml' => $record['gml'],
                     ]);
                     $areaSaved = true;
                     continue;
@@ -65,7 +65,7 @@ final class AreaImporter
                     'area_m2' => $record['area_m2'],
                     'land_type' => $record['land_type'],
                     'land_use' => $record['land_use'],
-                    'wkt' => $record['wkt'],
+                    'gml' => $record['gml'],
                 ]);
                 $count++;
             }
