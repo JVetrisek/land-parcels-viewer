@@ -1,4 +1,4 @@
-# land-parcels-viewer
+# Land parcels viewer
 
 Webová mapa parcel okresu Jičín: po kliknutí na parcelu se zobrazí její údaje z katastru. Vznikla jako úloha v rámci přijímacího řízení do firmy Viagem. Data pocházejí z ČÚZK a ukládají se do PostGIS, ze kterého server posílá mapě parcely jako vektorové dlaždice. Server je v čistém PHP, client v Reactu s MapLibre.
 
