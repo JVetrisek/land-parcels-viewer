@@ -16,6 +16,14 @@ final class AreaImporter
     {
     }
 
+    public function isImported(int $code): bool
+    {
+        $statement = $this->pdo->prepare('SELECT 1 FROM cadastral_areas WHERE code = :code');
+        $statement->execute(['code' => $code]);
+
+        return $statement->fetchColumn() !== false;
+    }
+
     public function import(int $code, string $zipPath): int
     {
         $this->pdo->beginTransaction();

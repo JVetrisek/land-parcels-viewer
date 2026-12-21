@@ -10,38 +10,63 @@ use App\Import\Downloader;
 require __DIR__ . '/../vendor/autoload.php';
 
 $usage = <<<'TEXT'
-Použití:
-  php bin/import.php district <kód>        všechna katastrální území okresu (např. 3604 = Jičín)
-  php bin/import.php municipality <kód>    všechna katastrální území obce
-  php bin/import.php area <kód>            jedno katastrální území
-Přepínač --redownload stáhne ZIP znovu i když už je ve složce data/.
+Použití: php bin/import.php <cíl>... [--reimport] [--redownload]
+Cíle (lze zadat víc najednou):
+  district:<kód>        všechna katastrální území okresu (3604 = Jičín)
+  municipality:<kód>    všechna katastrální území obce
+  area:<kód>            jedno katastrální území
+Už naimportovaná území se přeskočí.
+  --reimport            naimportuje je znovu ze staženého souboru
+  --redownload          stáhne ZIP znovu a naimportuje znovu
 
 TEXT;
 
 $redownload = in_array('--redownload', $argv, true);
-$arguments = array_values(array_diff(array_slice($argv, 1), ['--redownload']));
-$mode = $arguments[0] ?? '';
-$code = (int) ($arguments[1] ?? 0);
+$reimport = $redownload || in_array('--reimport', $argv, true);
+$targets = array_values(array_filter(
+    array_slice($argv, 1),
+    static fn (string $argument): bool => !str_starts_with($argument, '--'),
+));
 
-if (!in_array($mode, ['district', 'municipality', 'area'], true) || $code <= 0) {
+if ($targets === []) {
     fwrite(STDERR, $usage);
     exit(1);
 }
 
+$lookup = new AreaLookup();
+$areas = [];
+
 try {
-    $lookup = new AreaLookup();
-    $areas = match ($mode) {
-        'district' => $lookup->byDistrict($code),
-        'municipality' => $lookup->byMunicipality($code),
-        'area' => $lookup->byArea($code),
-    };
+    foreach ($targets as $target) {
+        [$mode, $code] = array_pad(explode(':', $target, 2), 2, '');
+        $code = (int) $code;
+
+        if ($code <= 0) {
+            fwrite(STDERR, $usage);
+            exit(1);
+        }
+
+        $found = match ($mode) {
+            'district' => $lookup->byDistrict($code),
+            'municipality' => $lookup->byMunicipality($code),
+            'area' => $lookup->byArea($code),
+            default => null,
+        };
+
+        if ($found === null) {
+            fwrite(STDERR, $usage);
+            exit(1);
+        }
+
+        if ($found === []) {
+            fwrite(STDERR, "Pro cíl {$target} nebylo v RÚIAN nalezeno žádné katastrální území.\n");
+            exit(1);
+        }
+
+        $areas += $found;
+    }
 } catch (\RuntimeException $e) {
     fwrite(STDERR, $e->getMessage() . "\n");
-    exit(1);
-}
-
-if ($areas === []) {
-    fwrite(STDERR, "Pro kód {$code} nebylo v RÚIAN nalezeno žádné katastrální území.\n");
     exit(1);
 }
 
@@ -50,11 +75,19 @@ $importer = new AreaImporter(Database::connect());
 
 $total = count($areas);
 $position = 0;
+$skipped = 0;
 $failed = [];
 
 foreach ($areas as $areaCode => $name) {
     $position++;
     echo sprintf('[%d/%d] %d %s: ', $position, $total, $areaCode, $name);
+
+    if (!$reimport && $importer->isImported($areaCode)) {
+        echo "přeskočeno, už je naimportované\n";
+        $skipped++;
+        continue;
+    }
+
     $started = microtime(true);
 
     try {
@@ -66,7 +99,12 @@ foreach ($areas as $areaCode => $name) {
     }
 }
 
-echo sprintf("Hotovo: %d z %d území naimportováno.\n", $total - count($failed), $total);
+echo sprintf(
+    "Hotovo: %d z %d území naimportováno, %d přeskočeno.\n",
+    $total - count($failed) - $skipped,
+    $total,
+    $skipped,
+);
 if ($failed !== []) {
     echo 'Selhala území: ' . implode(', ', $failed) . "\n";
     exit(1);

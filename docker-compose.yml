@@ -32,8 +32,31 @@ services:
       - "${SERVER_PORT:-8080}:8080"
     volumes:
       - ./server:/app
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://localhost:8080/api/health') === false ? 1 : 0);"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
     depends_on:
       db:
+        condition: service_healthy
+
+  import:
+    build: ./docker/php
+    working_dir: /app
+    entrypoint: ["php", "bin/import.php"]
+    command: ${IMPORT}
+    restart: "no"
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./server:/app
+    depends_on:
+      server:
         condition: service_healthy
 
   client:
